@@ -1,5 +1,10 @@
 #include "openvino/pass/matcher_pass.hpp"
 
+/* 20260623 fekerr | OPENVINO_MATCHER_PASS_RTTI compat — fallback for older OpenVINO builds without this macro */
+#ifndef OPENVINO_MATCHER_PASS_RTTI
+#  define OPENVINO_MATCHER_PASS_RTTI(NAME) OPENVINO_RTTI(NAME)
+#endif
+
 namespace ov {
 namespace frontend {
 namespace ggml {

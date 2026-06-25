@@ -6,9 +6,19 @@
 #include <cstdlib>
 #include <cstring>
 #include <openvino/runtime/intel_gpu/ocl/ocl.hpp>
+
+// 20260623 fekerr & gemini
+#ifndef CL_EXTERNAL_MEMORY_HANDLE_D3D11_TEXTURE_KHR
+#define CL_EXTERNAL_MEMORY_HANDLE_D3D11_TEXTURE_KHR 0x406E
+#define CL_EXTERNAL_MEMORY_HANDLE_D3D11_TEXTURE_KMT_KHR 0x406F
+#define CL_EXTERNAL_MEMORY_HANDLE_D3D12_HEAP_KHR 0x4070
+#define CL_EXTERNAL_MEMORY_HANDLE_D3D12_RESOURCE_KHR 0x4071
+#endif
+
 #include <openvino/runtime/intel_npu/level_zero/level_zero.hpp>
 #include <openvino/runtime/properties.hpp>
 #include <optional>
+#include <vector>
 
 ov::Core & ov_singleton_core() {
     static ov::Core core;
@@ -84,20 +94,38 @@ void ggml_openvino_device_config::init() {
         compile_config.insert(ov::cache_mode(ov::CacheMode::OPTIMIZE_SIZE));
     }
 
+    /* 20260624 copilot | Probe all OpenCL platforms to avoid false CL_DEVICE_NOT_FOUND on non-GPU platform 0 */
     // Initialize remote context with queue sharing for GPU
     if (device_name == "GPU") {
         // Create OpenCL context and queue
         cl_int err;
-        cl_platform_id platform;
-        err = clGetPlatformIDs(1, &platform, nullptr);
-        if (err != CL_SUCCESS) {
+        cl_uint platform_count = 0;
+        err = clGetPlatformIDs(0, nullptr, &platform_count);
+        if (err != CL_SUCCESS || platform_count == 0) {
             GGML_LOG_ERROR("Failed to get OpenCL platform: %d\n", err);
             return;
         }
 
-        cl_device_id cl_device;
-        err = clGetDeviceIDs(platform, CL_DEVICE_TYPE_GPU, 1, &cl_device, nullptr);
+        std::vector<cl_platform_id> platforms(platform_count);
+        err = clGetPlatformIDs(platform_count, platforms.data(), nullptr);
         if (err != CL_SUCCESS) {
+            GGML_LOG_ERROR("Failed to enumerate OpenCL platforms: %d\n", err);
+            return;
+        }
+
+        cl_device_id cl_device = nullptr;
+        for (auto platform : platforms) {
+            cl_uint gpu_count = 0;
+            err = clGetDeviceIDs(platform, CL_DEVICE_TYPE_GPU, 0, nullptr, &gpu_count);
+            if (err == CL_SUCCESS && gpu_count > 0) {
+                err = clGetDeviceIDs(platform, CL_DEVICE_TYPE_GPU, 1, &cl_device, nullptr);
+                if (err == CL_SUCCESS) {
+                    break;
+                }
+            }
+        }
+
+        if (cl_device == nullptr) {
             GGML_LOG_ERROR("Failed to get OpenCL device: %d\n", err);
             return;
         }

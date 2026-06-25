@@ -764,21 +764,30 @@ OvWeight process_weight_tensor(const ggml_tensor * tensor, const void * data, vo
         default:
             OPENVINO_THROW("Unexpected tensor type in F16/F32/BF16 path");
         }
-
         if (output_base_ptr && output_base_ptr != data) {
             // Using external buffer - copy data and create shared-memory constant
             size_t tensor_bytes = ggml_nbytes(tensor);
             memcpy(output_base_ptr, data, tensor_bytes);
-            result.weights = ov::Tensor(element_type, node_shape, output_base_ptr);
+             /* 20260623 fekerr & gemini
+             // result.weights = ov::Tensor(element_type, node_shape, output_base_ptr);
+             */
+             result.weights = ov::Tensor(element_type,
+                                         node_shape,
+                                         const_cast<void*>(static_cast<const void*>(output_base_ptr)));
         } else {
-            result.weights = ov::Tensor(element_type, node_shape, data);
+              /* 20260623 fekerr & gemini
+               * result.weights = ov::Tensor(element_type, node_shape, data);
+              */
+            result.weights = ov::Tensor(element_type,
+                    node_shape, const_cast<void*>(static_cast<const void*>(data)));
         }
         result.weight_node = std::make_shared<ov::op::v0::Constant>(result.weights);
         return result;
     }
 
     // Handle quantized weights
-    if (!ggml_is_quantized(tensor->type)) {
+
+   if (!ggml_is_quantized(tensor->type)) {
         OPENVINO_THROW("Unsupported weight tensor type: ", ggml_type_name(tensor->type));
     }
 
